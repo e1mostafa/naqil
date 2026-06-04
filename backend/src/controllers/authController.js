@@ -14,28 +14,22 @@ const logger = require('../utils/logger');
 const register = async (req, res) => {
   try {
     const { name, phone, password, role = 'CLIENT' } = req.body;
-
     const existingUser = await prisma.user.findUnique({ where: { phone } });
     if (existingUser) {
       return sendError(res, 'رقم الموبايل مسجل بالفعل', 409);
     }
-
     const passwordHash = await bcrypt.hash(password, 12);
-
     const user = await prisma.user.create({
       data: {
         name,
         phone,
         passwordHash,
         role: role === 'DRIVER' ? 'DRIVER' : 'CLIENT',
+        isVerified: true, // ← تم إضافته
       },
       select: { id: true, name: true, phone: true, role: true },
     });
-
-    // إرسال OTP للتحقق
-    await sendOtpToPhone(phone, user.id);
-
-    sendSuccess(res, { user }, 'تم إنشاء الحساب — أدخل كود التحقق المرسل', 201);
+    sendSuccess(res, { user }, 'تم إنشاء الحساب بنجاح', 201);
   } catch (error) {
     logger.error('Register error:', error);
     res.status(500).json({ success: false, message: 'خطأ في إنشاء الحساب' });
