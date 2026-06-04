@@ -208,18 +208,22 @@ const logout = async (req, res) => {
 // =============================================
 const sendOtpToPhone = async (phone, userId) => {
   const code = Math.floor(100000 + Math.random() * 900000).toString();
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 دقائق
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
   await prisma.otpCode.create({
     data: { userId, phone, code, expiresAt },
   });
 
-  // في الإنتاج: أرسل عبر Twilio
-  if (process.env.NODE_ENV === 'development') {
-    logger.info(`📱 OTP لـ ${phone}: ${code}`);
-  } else {
-    // await twilioClient.messages.create({ body: `كود ناقل: ${code}`, to: phone, from: process.env.TWILIO_PHONE_NUMBER });
-  }
-};
+  const { Vonage } = require('@vonage/server-sdk');
+  const vonage = new Vonage({
+    apiKey: process.env.VONAGE_API_KEY,
+    apiSecret: process.env.VONAGE_API_SECRET,
+  });
 
+  await vonage.sms.send({
+    to: `+2${phone}`,
+    from: 'Naqil',
+    text: `كود ناقل: ${code}`,
+  });
+};
 module.exports = { register, login, refreshToken, verifyOtp, resendOtp, logout };
