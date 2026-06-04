@@ -1,0 +1,297 @@
+// =============================================
+// Prisma Schema — ناقل
+// =============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================
+// Enums
+// =============================================
+
+enum UserRole {
+  CLIENT
+  DRIVER
+  ADMIN
+}
+
+enum DriverStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+  OFFLINE
+  BUSY
+}
+
+enum VehicleType {
+  PICKUP         // بيك أب
+  SMALL_TRUCK    // نقلة صغيرة
+  MEDIUM_TRUCK   // نقلة متوسطة
+  LARGE_TRUCK    // تريلا
+  REFRIGERATED   // مبردة
+}
+
+enum ShipmentStatus {
+  PENDING           // في انتظار عروض
+  QUOTED            // وصلت عروض
+  ACCEPTED          // تم قبول سائق
+  DRIVER_ASSIGNED   // تم تعيين سائق
+  PICKED_UP         // تم الاستلام
+  IN_TRANSIT        // في الطريق
+  DELIVERED         // تم التسليم
+  CANCELLED         // ملغي
+  DISPUTED          // نزاع
+}
+
+enum PaymentMethod {
+  CASH
+  FAWRY
+  VODAFONE_CASH
+  CREDIT_CARD
+  DEBIT_CARD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum QuoteStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum CargoType {
+  BUILDING_MATERIALS  // مواد بناء
+  AGRICULTURAL        // محاصيل زراعية
+  FURNITURE           // أثاث
+  COMMERCIAL_GOODS    // بضائع تجارية
+  INDUSTRIAL          // صناعي
+  FOOD               // غذائي
+  OTHER
+}
+
+// =============================================
+// Models
+// =============================================
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  phone        String   @unique
+  email        String?  @unique
+  passwordHash String
+  role         UserRole @default(CLIENT)
+  isVerified   Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  fcmToken     String?  // Firebase push token
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  driver           Driver?
+  clientShipments  Shipment[] @relation("ClientShipments")
+  givenRatings     Rating[]   @relation("RaterRatings")
+  receivedRatings  Rating[]   @relation("RateeRatings")
+  refreshTokens    RefreshToken[]
+  otpCodes         OtpCode[]
+
+  @@index([phone])
+  @@index([role])
+}
+
+model Driver {
+  id                 String       @id @default(uuid())
+  userId             String       @unique
+  licenseNumber      String       @unique
+  nationalId         String       @unique
+  vehicleType        VehicleType
+  vehiclePlate       String       @unique
+  vehicleModel       String?
+  vehicleYear        Int?
+  vehicleCapacityTon Float        @default(1.0)
+  status             DriverStatus @default(PENDING_VERIFICATION)
+  rating             Float        @default(0.0)
+  totalTrips         Int          @default(0)
+  totalEarnings      Float        @default(0.0)
+  currentLat         Float?
+  currentLng         Float?
+  lastLocationUpdate DateTime?
+  // وثائق التحقق
+  licenseImageUrl    String?
+  nationalIdImageUrl String?
+  vehicleImageUrl    String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  // Relations
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shipments  Shipment[] @relation("DriverShipments")
+  quotes     PriceQuote[]
+
+  @@index([status])
+  @@index([vehicleType])
+}
+
+model Shipment {
+  id            String         @id @default(uuid())
+  clientId      String
+  driverId      String?
+  fromCity      String
+  fromAddress   String
+  fromLat       Float?
+  fromLng       Float?
+  toCity        String
+  toAddress     String
+  toLat         Float?
+  toLng         Float?
+  distanceKm    Float?
+  cargoType     CargoType
+  cargoDesc     String?
+  weightTon     Float
+  isFragile     Boolean        @default(false)
+  requiresCooling Boolean      @default(false)
+  estimatedPrice Float?
+  finalPrice     Float?
+  status        ShipmentStatus @default(PENDING)
+  pickupDate    DateTime?
+  deliveredAt   DateTime?
+  notes         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  // Relations
+  client    User         @relation("ClientShipments", fields: [clientId], references: [id])
+  driver    Driver?      @relation("DriverShipments", fields: [driverId], references: [id])
+  quotes    PriceQuote[]
+  payment   Payment?
+  ratings   Rating[]
+  locations ShipmentLocation[]
+
+  @@index([clientId])
+  @@index([driverId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model PriceQuote {
+  id         String      @id @default(uuid())
+  shipmentId String
+  driverId   String
+  amountEgp  Float
+  notes      String?
+  status     QuoteStatus @default(PENDING)
+  expiresAt  DateTime
+  createdAt  DateTime    @default(now())
+
+  // Relations
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  driver   Driver   @relation(fields: [driverId], references: [id])
+
+  @@unique([shipmentId, driverId])
+  @@index([shipmentId])
+  @@index([driverId])
+  @@index([status])
+}
+
+model Payment {
+  id             String        @id @default(uuid())
+  shipmentId     String        @unique
+  amountEgp      Float
+  commissionEgp  Float
+  driverEarning  Float
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  transactionRef String?
+  paymobOrderId  String?
+  paidAt         DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  // Relations
+  shipment Shipment @relation(fields: [shipmentId], references: [id])
+
+  @@index([status])
+}
+
+model Rating {
+  id         String   @id @default(uuid())
+  shipmentId String
+  raterId    String
+  rateeId    String
+  score      Int      // 1-5
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  // Relations
+  shipment Shipment @relation(fields: [shipmentId], references: [id])
+  rater    User     @relation("RaterRatings", fields: [raterId], references: [id])
+  ratee    User     @relation("RateeRatings", fields: [rateeId], references: [id])
+
+  @@unique([shipmentId, raterId])
+  @@index([rateeId])
+}
+
+model ShipmentLocation {
+  id         String   @id @default(uuid())
+  shipmentId String
+  lat        Float
+  lng        Float
+  speed      Float?   // كم/ساعة
+  timestamp  DateTime @default(now())
+
+  // Relations
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, timestamp])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+model OtpCode {
+  id        String   @id @default(uuid())
+  userId    String
+  phone     String
+  code      String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([phone, code])
+}
+
+model GovernorateRoute {
+  id         String @id @default(uuid())
+  fromCity   String
+  toCity     String
+  distanceKm Float
+  durationH  Float  // وقت السفر بالساعات
+
+  @@unique([fromCity, toCity])
+}
